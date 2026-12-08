@@ -36,9 +36,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   onMarkTenantPaid,
   onMarkUtilityPaid,
 }) => {
-  if (!isOpen) return null;
-
   const [filterTab, setFilterTab] = useState<'all' | 'tenants' | 'cheques' | 'utilities'>('all');
+
+  if (!isOpen) return null;
 
   const totalCount = tenantNotifications.length + chequeNotifications.length + utilityNotifications.length;
 

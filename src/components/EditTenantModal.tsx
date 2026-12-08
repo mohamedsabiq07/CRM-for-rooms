@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Edit3, Calendar, Phone, Key, Trash2, Building2, DoorOpen, Bed } from 'lucide-react';
 import { Tenant, SpaceType, BedType, Building, RoomUnit, LocationItem } from '../types/crm';
-import { isFutureDate, normalizePhoneForStorage } from '../utils/dateUtils';
+import { isFutureDate, normalizePhoneForStorage, getTenantStatusForMonth, getLiveCalendarMonth } from '../utils/dateUtils';
 
 interface EditTenantModalProps {
   isOpen: boolean;
@@ -26,31 +26,34 @@ export const EditTenantModal: React.FC<EditTenantModalProps> = ({
   onUpdateTenant,
   onDeleteTenant,
 }) => {
-  if (!isOpen || !tenant) return null;
+  const effectiveMonth = selectedMonth || tenant?.stayMonth || getLiveCalendarMonth();
 
-  const [sno, setSno] = useState(tenant.sno.toString());
-  const [name, setName] = useState(tenant.name);
-  const [place, setPlace] = useState(tenant.place);
-  const [phone, setPhone] = useState(tenant.phone);
-  const [deposit, setDeposit] = useState(tenant.deposit.toString());
-  const [rentAmount, setRentAmount] = useState(tenant.rentAmount.toString());
-  const [joiningDate, setJoiningDate] = useState(tenant.joiningDate);
-  const [leavingDate, setLeavingDate] = useState(tenant.leavingDate || '');
-  const [selectedBuildingId, setSelectedBuildingId] = useState<string>(tenant.buildingId);
-  const [selectedRoomId, setSelectedRoomId] = useState<string>(tenant.roomId || '');
-  const [section, setSection] = useState(tenant.section);
-  const [partition, setPartition] = useState(tenant.partition);
-  const [spaceType, setSpaceType] = useState<SpaceType>(tenant.spaceType || 'Partition');
-  const [bedType, setBedType] = useState<BedType>(tenant.bedType || 'Lower Bed');
-  const [cupboardKey, setCupboardKey] = useState(tenant.cupboardKey);
-  const [doorKey, setDoorKey] = useState(tenant.doorKey);
-  const [partitionKey, setPartitionKey] = useState(tenant.partitionKey ?? true);
-  const [remarks, setRemarks] = useState(tenant.remarks);
-  const [status, setStatus] = useState<Tenant['status']>(tenant.status);
-  const [currentMonthStatus, setCurrentMonthStatus] = useState(tenant.currentMonthStatus);
+  const [sno, setSno] = useState(tenant ? tenant.sno.toString() : '1');
+  const [name, setName] = useState(tenant?.name || '');
+  const [place, setPlace] = useState(tenant?.place || '');
+  const [phone, setPhone] = useState(tenant?.phone || '');
+  const [deposit, setDeposit] = useState(tenant ? tenant.deposit.toString() : '0');
+  const [rentAmount, setRentAmount] = useState(tenant ? tenant.rentAmount.toString() : '0');
+  const [joiningDate, setJoiningDate] = useState(tenant?.joiningDate || '');
+  const [leavingDate, setLeavingDate] = useState(tenant?.leavingDate || '');
+  const [selectedBuildingId, setSelectedBuildingId] = useState<string>(tenant?.buildingId || '');
+  const [selectedRoomId, setSelectedRoomId] = useState<string>(tenant?.roomId || '');
+  const [section, setSection] = useState(tenant?.section || 'HALL');
+  const [partition, setPartition] = useState(tenant?.partition || '');
+  const [spaceType, setSpaceType] = useState<SpaceType>(tenant?.spaceType || 'Partition');
+  const [bedType, setBedType] = useState<BedType>(tenant?.bedType || 'Lower Bed');
+  const [cupboardKey, setCupboardKey] = useState(tenant?.cupboardKey ?? false);
+  const [doorKey, setDoorKey] = useState(tenant?.doorKey ?? false);
+  const [partitionKey, setPartitionKey] = useState(tenant?.partitionKey ?? true);
+  const [remarks, setRemarks] = useState(tenant?.remarks || '');
+  const [status, setStatus] = useState<Tenant['status']>(tenant?.status || 'Active');
+  const [currentMonthStatus, setCurrentMonthStatus] = useState<Tenant['currentMonthStatus']>(
+    tenant ? getTenantStatusForMonth(tenant, effectiveMonth) : 'Due'
+  );
 
   useEffect(() => {
-    if (tenant) {
+    if (isOpen && tenant) {
+      const m = selectedMonth || tenant.stayMonth || getLiveCalendarMonth();
       setSno(tenant.sno.toString());
       setName(tenant.name);
       setPlace(tenant.place);
@@ -70,9 +73,11 @@ export const EditTenantModal: React.FC<EditTenantModalProps> = ({
       setPartitionKey(tenant.partitionKey ?? true);
       setRemarks(tenant.remarks);
       setStatus(tenant.status);
-      setCurrentMonthStatus(tenant.currentMonthStatus);
+      setCurrentMonthStatus(getTenantStatusForMonth(tenant, m));
     }
-  }, [tenant]);
+  }, [isOpen, tenant, selectedMonth]);
+
+  if (!isOpen || !tenant) return null;
 
   const currentBldRooms = rooms.filter(r => r.buildingId === selectedBuildingId);
   const originalBuilding = buildings.find(b => b.id === tenant.buildingId);
@@ -137,7 +142,7 @@ export const EditTenantModal: React.FC<EditTenantModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const targetMonth = selectedMonth || tenant.stayMonth || 'Sep-2026';
+    const targetMonth = selectedMonth || tenant.stayMonth || getLiveCalendarMonth();
     const numRent = Math.max(0, Number(rentAmount) || 0);
     const numDeposit = Math.max(0, Number(deposit) || 0);
 

@@ -31,7 +31,7 @@ import {
   STANDARD_MONTHS
 } from '../utils/dateUtils';
 import { isTenantInPartition } from '../utils/tenantConversion';
-import { compareSections, compareTenantsForSequence } from '../utils/tenantSequencer';
+import { compareSections, compareTenantsForSequence, getSectionKey } from '../utils/tenantSequencer';
 
 interface TenantSheetProps {
   building: Building;
@@ -124,9 +124,34 @@ export const TenantSheet: React.FC<TenantSheetProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeSelectedId, hoveredTenantId, filteredTenants, onEditTenant]);
 
-  // Only display sections that actually contain tenants in this filtered list (or fallback to ['MAIN'] if empty), sorted in architectural priority order
-  const rawSections = Array.from(new Set(filteredTenants.map(t => (t.section || '').trim()).filter(Boolean))) as string[];
-  const sections = (rawSections.length > 0 ? rawSections : ['MAIN']).sort(compareSections);
+  // Group sections canonically (ignoring trailing spaces or casing differences like 'Hall' vs 'HALL')
+  // and sort them in architectural priority order so no tenant can ever be hidden or split
+  const sectionLabelByKey = new Map<string, string>();
+  filteredTenants.forEach(t => {
+    const trimmed = (t.section || 'HALL').trim() || 'HALL';
+    const key = getSectionKey(trimmed);
+    if (!sectionLabelByKey.has(key)) {
+      sectionLabelByKey.set(key, trimmed);
+    }
+  });
+  const sectionEntries = (
+    sectionLabelByKey.size > 0
+      ? Array.from(sectionLabelByKey.entries())
+      : [['MAIN', 'MAIN']] as [string, string][]
+  ).sort(([keyA], [keyB]) => compareSections(keyA, keyB));
+
+  // Pre-group and sort tenants per section, assigning continuous gap-free display serial numbers (1, 2, 3, ... N)
+  let runningSerial = 0;
+  const groupedSections = sectionEntries.map(([sectionKey, sectionLabel]) => {
+    const sectionTenants = filteredTenants
+      .filter(t => getSectionKey(t.section) === sectionKey)
+      .sort(compareTenantsForSequence)
+      .map(t => ({
+        tenant: t,
+        displaySno: ++runningSerial,
+      }));
+    return { sectionKey, sectionLabel, sectionTenants };
+  });
 
   const capacity = room?.capacity || 10;
   const activeCount = filteredTenants.filter(t => t.status === 'Active').length;
@@ -410,14 +435,11 @@ export const TenantSheet: React.FC<TenantSheetProps> = ({
           </thead>
 
           <tbody className="divide-y divide-slate-200/70">
-            {sections.map((sectionName) => {
-              const sectionTenants = filteredTenants
-                .filter(t => (t.section || 'HALL') === sectionName)
-                .sort(compareTenantsForSequence);
-
-              const secActive = sectionTenants.filter(t => t.status === 'Active');
-              const secTotal = secActive.reduce((s, t) => s + (Number(t.rentAmount) || 0), 0);
-              const secCollected = secActive.reduce((s, t) => {
+            {groupedSections.map(({ sectionKey, sectionLabel, sectionTenants }) => {
+              const secActive = sectionTenants.filter(item => item.tenant.status === 'Active');
+              const secTotal = secActive.reduce((s, item) => s + (Number(item.tenant.rentAmount) || 0), 0);
+              const secCollected = secActive.reduce((s, item) => {
+                const t = item.tenant;
                 const status = getTenantStatusForMonth(t, selectedMonth);
                 const rent = Number(t.rentAmount) || 0;
                 const paid = t.monthPaymentAmounts?.[selectedMonth] !== undefined
@@ -426,28 +448,29 @@ export const TenantSheet: React.FC<TenantSheetProps> = ({
                 return s + paid;
               }, 0);
               const secPending = Math.max(0, secTotal - secCollected);
+              const secWaitingCount = sectionTenants.filter(item => item.tenant.status === 'Waiting for new tenant').length;
 
               return (
-                <React.Fragment key={sectionName}>
+                <React.Fragment key={sectionKey}>
                   {/* Subtle Section Divider */}
                   <tr className="bg-slate-100/90 border-y border-slate-200">
                     <td colSpan={13} className="py-2 px-4">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-800 tracking-wider uppercase flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full bg-slate-600"></span>
-                          {sectionName}
+                          {sectionLabel}
                         </span>
                         <div className="flex items-center gap-3">
                           <span className="text-[11px] font-medium text-slate-500">
                             {secActive.length} active
-                            {sectionTenants.filter(t => t.status === 'Waiting for new tenant').length > 0 && (
-                              <span className="text-amber-600 font-semibold"> • {sectionTenants.filter(t => t.status === 'Waiting for new tenant').length} waiting</span>
+                            {secWaitingCount > 0 && (
+                              <span className="text-amber-600 font-semibold"> • {secWaitingCount} waiting</span>
                             )}
                             {' '}• <span className="text-emerald-700 font-bold">AED {secCollected.toLocaleString()} Paid</span> / AED {secTotal.toLocaleString()} Total • <span className="text-rose-600 font-bold">AED {secPending.toLocaleString()} Pending</span>
                           </span>
                           {onAddTenantToSection && (
                             <button
-                              onClick={() => onAddTenantToSection(sectionName)}
+                              onClick={() => onAddTenantToSection(sectionLabel)}
                               className="text-[11px] font-semibold text-slate-700 hover:text-slate-950 flex items-center gap-1 bg-white hover:bg-slate-50 px-2 py-0.5 rounded border border-slate-200 shadow-xs transition"
                             >
                               <Plus className="w-3 h-3 stroke-[2.5]" />
@@ -462,11 +485,11 @@ export const TenantSheet: React.FC<TenantSheetProps> = ({
                   {sectionTenants.length === 0 ? (
                     <tr className="bg-white">
                       <td colSpan={13} className="py-4 px-4 text-center text-xs text-slate-400 italic">
-                        No tenants currently listed in {sectionName}
+                        No tenants currently listed in {sectionLabel}
                       </td>
                     </tr>
                   ) : (
-                    sectionTenants.map((t, idx) => {
+                    sectionTenants.map(({ tenant: t, displaySno }, idx) => {
                       const monthStatus = getTenantStatusForMonth(t, selectedMonth);
                       const dueInfo = calculateRentDueInfo(t.joiningDate, t.lastPaidDate, monthStatus);
                       const isEven = idx % 2 === 0;
@@ -496,9 +519,9 @@ export const TenantSheet: React.FC<TenantSheetProps> = ({
                           }`}
                           title="Click anywhere to select • Press Ctrl+E or double-click to edit"
                         >
-                          {/* Sno */}
+                          {/* Sno (Always strictly sequential 1, 2, 3... across the room) */}
                           <td className="py-2 px-1 text-center border-r border-slate-200/60 font-medium text-slate-500 text-xs">
-                            {t.sno}
+                            {displaySno}
                           </td>
 
                           {/* Tenant Name & Bed/Space Badges */}

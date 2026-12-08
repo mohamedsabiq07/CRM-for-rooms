@@ -45,10 +45,12 @@ import {
   calculateRentDueInfo, 
   parseFlexibleDate, 
   STANDARD_MONTHS, 
+  compareMonthStrings,
   getNextMonth, 
   getPreviousMonth, 
   isFutureMonth,
   getLiveCalendarMonth,
+  getTenantStatusForMonth,
   isTenantInMonth
 } from './utils/dateUtils';
 import { exportFlatToExcel } from './utils/exportUtils';
@@ -233,7 +235,7 @@ export const App: React.FC = () => {
         if (cloudBlds.length > 0) setBuildings(cloudBlds);
         if (cloudRooms.length > 0) setRooms(cloudRooms);
         if (cloudTenants.length > 0) {
-          const { normalized, updatedTenants } = normalizeTenantsOrder(cloudTenants);
+          const { normalized, updatedTenants } = normalizeTenantsOrder(cloudTenants, liveCalendarMonth);
           setTenants(normalized);
           if (updatedTenants.length > 0) {
             updatedTenants.forEach(t => upsertTenantToDb(t));
@@ -301,22 +303,15 @@ export const App: React.FC = () => {
     );
   }, [tenants, currentRoom, currentBuilding, selectedMonth]);
 
-  // Calculate next non-colliding serial number for new tenant
+  // Calculate next non-colliding serial number for new tenant in this room/month
   const nextAvailableSno = useMemo(() => {
-    const existingSnos = new Set(
-      currentRoomTenants
-        .map(t => t.sno)
-        .filter((s): s is number => typeof s === 'number' && s > 0)
-    );
-    let sno = 1;
-    while (existingSnos.has(sno)) {
-      sno++;
-    }
-    return sno;
+    return currentRoomTenants.length + 1;
   }, [currentRoomTenants]);
 
-  // Global Keyboard Shortcut: Ctrl + E or Cmd + E to Edit Selected Customer
+  // Global Keyboard Shortcut: Ctrl + E or Cmd + E to Edit Selected Customer (when not on sheet view, which handles hover/selection directly)
   useEffect(() => {
+    if (currentView === 'sheet') return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
         const target = e.target as HTMLElement | null;
@@ -343,7 +338,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedTenantId, tenants, currentRoomTenants]);
+  }, [currentView, selectedTenantId, tenants, currentRoomTenants]);
 
   // Past checked-out tenants archive across all rooms
   const pastTenants = useMemo(() => {
@@ -364,12 +359,7 @@ export const App: React.FC = () => {
     utilityBills.forEach(b => {
       if (b.month) monthSet.add(b.month);
     });
-    return Array.from(monthSet).sort((a, b) => {
-      const idxA = STANDARD_MONTHS.indexOf(a);
-      const idxB = STANDARD_MONTHS.indexOf(b);
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-      return a.localeCompare(b);
-    });
+    return Array.from(monthSet).sort(compareMonthStrings);
   }, [tenants, utilityBills, selectedMonth, liveCalendarMonth]);
 
   // Derived current room bills for selectedMonth
@@ -391,11 +381,12 @@ export const App: React.FC = () => {
     const alerts: RentNotification[] = [];
 
     tenants
-      .filter(t => t.status === 'Active')
+      .filter(t => t.status === 'Active' && isTenantInMonth(t, selectedMonth))
       .forEach(tenant => {
         const bld = buildings.find(b => b.id === (tenant.buildingId || tenant.flatId));
         const rm = rooms.find(r => r.id === tenant.roomId);
-        const dueInfo = calculateRentDueInfo(tenant.joiningDate, tenant.lastPaidDate, tenant.currentMonthStatus);
+        const monthStatus = getTenantStatusForMonth(tenant, selectedMonth);
+        const dueInfo = calculateRentDueInfo(tenant.joiningDate, tenant.lastPaidDate, monthStatus);
 
         if (dueInfo.status === 'overdue' || dueInfo.status === 'due_today' || dueInfo.status === 'due_soon') {
           alerts.push({
@@ -417,7 +408,7 @@ export const App: React.FC = () => {
       });
 
     return alerts.sort((a, b) => a.daysDiff - b.daysDiff);
-  }, [tenants, buildings, rooms]);
+  }, [tenants, buildings, rooms, selectedMonth]);
 
   const chequeNotifications: OwnerChequeNotification[] = useMemo(() => {
     const alerts: OwnerChequeNotification[] = [];
@@ -520,7 +511,7 @@ export const App: React.FC = () => {
       }
     };
     const combined = [...tenants, newTenant];
-    const { normalized, updatedTenants } = normalizeTenantsOrder(combined);
+    const { normalized, updatedTenants } = normalizeTenantsOrder(combined, selectedMonth);
     setTenants(normalized);
     const persistedNew = normalized.find(t => t.id === newId) || newTenant;
     upsertTenantToDb(persistedNew);
@@ -531,9 +522,10 @@ export const App: React.FC = () => {
 
   const executeUpdateTenant = (updated: Tenant) => {
     const updatedList = tenants.map(t => (t.id === updated.id ? updated : t));
-    const { normalized, updatedTenants } = normalizeTenantsOrder(updatedList);
+    const { normalized, updatedTenants } = normalizeTenantsOrder(updatedList, selectedMonth);
     setTenants(normalized);
-    upsertTenantToDb(updated);
+    const persistedUpdated = normalized.find(t => t.id === updated.id) || updated;
+    upsertTenantToDb(persistedUpdated);
     updatedTenants.forEach(t => {
       if (t.id !== updated.id) upsertTenantToDb(t);
     });
@@ -588,7 +580,7 @@ export const App: React.FC = () => {
       `Are you sure you want to permanently delete "${tenantName}" from the room sheet? Enter the 4-digit password to confirm deletion.`,
       () => {
         const remaining = tenants.filter(t => t.id !== id);
-        const { normalized, updatedTenants } = normalizeTenantsOrder(remaining);
+        const { normalized, updatedTenants } = normalizeTenantsOrder(remaining, selectedMonth);
         setTenants(normalized);
         deleteTenantFromDb(id);
         updatedTenants.forEach(t => upsertTenantToDb(t));
@@ -627,7 +619,7 @@ export const App: React.FC = () => {
         };
 
         const remainingList = tenants.map(t => (t.id === tenantId ? updatedTenant : t));
-        const { normalized, updatedTenants } = normalizeTenantsOrder(remainingList);
+        const { normalized, updatedTenants } = normalizeTenantsOrder(remainingList, selectedMonth);
         setTenants(normalized);
         upsertTenantToDb(updatedTenant);
         updatedTenants.forEach(t => {
@@ -773,6 +765,12 @@ export const App: React.FC = () => {
   };
 
   const handleMarkUtilityPaid = (roomId: string, type: 'DEWA' | 'SEWA' | 'Wi-Fi') => {
+    const todayStr = new Date().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    }).replace(/\//g, '.');
+
     setRooms(prev =>
       prev.map(r => {
         if (r.id !== roomId) return r;
@@ -783,17 +781,59 @@ export const App: React.FC = () => {
         return updated;
       })
     );
+
+    // Also sync matching month-specific utility bill record if one exists for selectedMonth
+    setUtilityBills(prev =>
+      prev.map(b => {
+        const matchesType = (type === 'DEWA' || type === 'SEWA')
+          ? (b.utilityType === 'DEWA' || b.utilityType === 'SEWA')
+          : b.utilityType === 'Wi-Fi';
+        if (b.roomId === roomId && b.month === selectedMonth && matchesType) {
+          const updatedBill: MonthlyUtilityBill = { ...b, status: 'Paid', paidDate: todayStr };
+          upsertUtilityBillToDb(updatedBill);
+          return updatedBill;
+        }
+        return b;
+      })
+    );
   };
 
   const executeToggleBillStatus = (roomId: string, billType: 'dewa' | 'wifi') => {
+    const targetRoom = rooms.find(r => r.id === roomId);
+    const currentStatus = billType === 'dewa' ? targetRoom?.dewaBill?.status : targetRoom?.wifiBill?.status;
+    const nextStatus: 'Paid' | 'Due' = currentStatus === 'Paid' ? 'Due' : 'Paid';
+    const todayStr = new Date().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    }).replace(/\//g, '.');
+
     setRooms(prev =>
       prev.map(r => {
         if (r.id !== roomId) return r;
         const updated: RoomUnit = billType === 'dewa'
-          ? { ...r, dewaBill: { ...r.dewaBill, status: r.dewaBill?.status === 'Paid' ? 'Due' : 'Paid' } }
-          : { ...r, wifiBill: { ...r.wifiBill, status: r.wifiBill?.status === 'Paid' ? 'Due' : 'Paid' } };
+          ? { ...r, dewaBill: { ...r.dewaBill, status: nextStatus } }
+          : { ...r, wifiBill: { ...r.wifiBill, status: nextStatus } };
         upsertRoomToDb(updated);
         return updated;
+      })
+    );
+
+    setUtilityBills(prev =>
+      prev.map(b => {
+        const matchesType = billType === 'dewa'
+          ? (b.utilityType === 'DEWA' || b.utilityType === 'SEWA')
+          : b.utilityType === 'Wi-Fi';
+        if (b.roomId === roomId && b.month === selectedMonth && matchesType) {
+          const updatedBill: MonthlyUtilityBill = {
+            ...b,
+            status: nextStatus,
+            paidDate: nextStatus === 'Paid' ? todayStr : undefined,
+          };
+          upsertUtilityBillToDb(updatedBill);
+          return updatedBill;
+        }
+        return b;
       })
     );
   };
@@ -828,6 +868,10 @@ export const App: React.FC = () => {
       ? Math.round(newBld.ownerRentAnnual / initialRoomsData.length) 
       : 36000;
 
+    const now = new Date();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+
     const newRooms: RoomUnit[] = initialRoomsData.map((rm, idx) => ({
       id: `room-${Date.now()}-${idx}`,
       buildingId: newBldId,
@@ -842,14 +886,14 @@ export const App: React.FC = () => {
         provider: 'DEWA',
         accountNumber: '',
         amount: 850,
-        dueDate: '10.09.2026',
+        dueDate: `10.${mm}.${yyyy}`,
         status: 'Due'
       },
       wifiBill: {
         provider: 'Du',
         accountNumber: '',
         amount: 389,
-        dueDate: '15.09.2026',
+        dueDate: `15.${mm}.${yyyy}`,
         status: 'Due'
       }
     }));
@@ -945,6 +989,7 @@ export const App: React.FC = () => {
       `Are you sure you want to remove ${roomLabel} from the management system? Enter the 4-digit password to confirm deletion.`,
       () => {
         setRooms(prev => prev.filter(r => r.id !== roomId));
+        setTenants(prev => prev.filter(t => t.roomId !== roomId));
         deleteRoomFromDb(roomId);
         closeManageRoomModal();
       },
@@ -1013,7 +1058,7 @@ export const App: React.FC = () => {
 
       if (activeInSelected.length > 0) {
         fromMonth = selectedMonth;
-        toMonth = getNextMonth(selectedMonth, availableMonths) || 'Oct-2026';
+        toMonth = getNextMonth(selectedMonth, availableMonths) || getNextMonth(selectedMonth) || selectedMonth;
       } else {
         const prev = getPreviousMonth(selectedMonth, availableMonths);
         if (prev) {
@@ -1021,7 +1066,7 @@ export const App: React.FC = () => {
           toMonth = selectedMonth;
         } else {
           fromMonth = selectedMonth;
-          toMonth = getNextMonth(selectedMonth, availableMonths) || 'Oct-2026';
+          toMonth = getNextMonth(selectedMonth, availableMonths) || getNextMonth(selectedMonth) || selectedMonth;
         }
       }
     }
@@ -1040,34 +1085,43 @@ export const App: React.FC = () => {
       `Carry Forward Month (${fromMonth} ➔ ${toMonth})`,
       `Carry forward ${sourceTenants.length} active tenants from ${fromMonth} to ${toMonth}? All existing ${fromMonth} records remain preserved, and ${toMonth} payment statuses will start fresh as Due. Enter the 4-digit password to confirm.`,
       () => {
-        setTenants(prev =>
-          prev.map(t => {
-            if (!isTenantInMonth(t, fromMonth!)) return t;
-            if (t.status !== 'Active' && t.status !== 'Waiting for new tenant') return t;
+        const carried = tenants.map(t => {
+          if (!isTenantInMonth(t, fromMonth!)) return t;
+          if (t.status !== 'Active' && t.status !== 'Waiting for new tenant') return t;
 
-            const updatedHistory: Record<string, 'Paid' | 'Due' | 'Partial' | 'Pending'> = {
-              ...(t.monthStatusHistory || {}),
-              [fromMonth!]: (t.monthStatusHistory?.[fromMonth!] || t.currentMonthStatus || 'Paid') as 'Paid' | 'Due' | 'Partial' | 'Pending',
-              [toMonth!]: 'Due',
-            };
-            // Reset amount paid to ZERO for the new month so payments start completely fresh
-            const updatedPaymentAmounts: Record<string, number> = {
-              ...(t.monthPaymentAmounts || {}),
-              [toMonth!]: 0,
-            };
-            const willBecomeActive = t.status === 'Waiting for new tenant' && !isFutureMonth(t.joiningDate, toMonth!);
-            const updated: Tenant = {
-              ...t,
-              status: willBecomeActive ? 'Active' : t.status,
-              stayMonth: toMonth!,
-              monthStatusHistory: updatedHistory,
-              monthPaymentAmounts: updatedPaymentAmounts,
-              currentMonthStatus: willBecomeActive ? 'Due' : (t.status === 'Active' ? 'Due' : t.currentMonthStatus),
-            };
-            upsertTenantToDb(updated);
-            return updated;
-          })
-        );
+          const updatedHistory: Record<string, 'Paid' | 'Due' | 'Partial' | 'Pending'> = {
+            ...(t.monthStatusHistory || {}),
+            [fromMonth!]: (t.monthStatusHistory?.[fromMonth!] || t.currentMonthStatus || 'Paid') as 'Paid' | 'Due' | 'Partial' | 'Pending',
+            [toMonth!]: 'Due',
+          };
+          // Reset amount paid to ZERO for the new month so payments start completely fresh
+          const updatedPaymentAmounts: Record<string, number> = {
+            ...(t.monthPaymentAmounts || {}),
+            [toMonth!]: 0,
+          };
+          const willBecomeActive = t.status === 'Waiting for new tenant' && !isFutureMonth(t.joiningDate, toMonth!);
+          return {
+            ...t,
+            status: willBecomeActive ? 'Active' : t.status,
+            stayMonth: toMonth!,
+            monthStatusHistory: updatedHistory,
+            monthPaymentAmounts: updatedPaymentAmounts,
+            currentMonthStatus: willBecomeActive ? 'Due' : (t.status === 'Active' ? 'Due' : t.currentMonthStatus),
+          } as Tenant;
+        });
+
+        const { normalized, updatedTenants } = normalizeTenantsOrder(carried, toMonth!);
+        setTenants(normalized);
+        const persistedIds = new Set<string>();
+        normalized.forEach(t => {
+          if (isTenantInMonth(t, toMonth!) && (t.status === 'Active' || t.status === 'Waiting for new tenant')) {
+            upsertTenantToDb(t);
+            persistedIds.add(t.id);
+          }
+        });
+        updatedTenants.forEach(t => {
+          if (!persistedIds.has(t.id)) upsertTenantToDb(t);
+        });
 
         setSelectedMonth(toMonth!);
       },
@@ -1083,7 +1137,7 @@ export const App: React.FC = () => {
       `Re-Number Tenants in Room ${currentRoom.roomNumber}`,
       `Auto re-number all ${currentRoomTenants.length} tenants in Room ${currentRoom.roomNumber} (1, 2, 3...) sorted by Section, Partition, and Bunker Bed? Enter the 4-digit password to confirm.`,
       () => {
-        const { normalized, updatedTenants } = normalizeTenantsOrder(tenants);
+        const { normalized, updatedTenants } = normalizeTenantsOrder(tenants, selectedMonth);
         setTenants(normalized);
         updatedTenants.forEach(t => upsertTenantToDb(t));
       },
@@ -1125,7 +1179,7 @@ export const App: React.FC = () => {
 
   const handleExportExcel = () => {
     if (!currentBuilding) return;
-    exportFlatToExcel(currentBuilding, currentLocation, tenants, selectedMonth);
+    exportFlatToExcel(currentBuilding, currentLocation, tenants, selectedMonth, currentRoom?.id);
   };
 
   // If not logged in, show Login Screen
@@ -1216,6 +1270,7 @@ export const App: React.FC = () => {
             rooms={rooms}
             tenants={tenants}
             locations={locations}
+            selectedMonth={selectedMonth}
             onOpenAddBuilding={() => setIsAddBuildingOpen(true)}
             onDeleteBuilding={handleDeleteBuilding}
             onOpenAddRoom={(building) => {
@@ -1245,6 +1300,7 @@ export const App: React.FC = () => {
             buildings={buildings}
             tenants={tenants}
             expenses={expenses}
+            selectedMonth={selectedMonth}
             onOpenAddExpense={handleOpenAddExpense}
             onDeleteExpense={handleDeleteExpense}
             onSelectRoomInSheet={(bldId, roomId) => {
@@ -1275,7 +1331,7 @@ export const App: React.FC = () => {
         {currentView === 'sheet' && (
           <>
             {/* Monthly Utility Alert Prompt */}
-            {(currentRoom?.dewaBill?.status === 'Due' || currentRoom?.wifiBill?.status === 'Due') && (
+            {(currentRoomDewaStatus !== 'Paid' || currentRoomWifiStatus !== 'Paid') && (
               <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex items-center justify-between flex-wrap gap-2 text-xs">
                 <div className="flex items-center gap-2.5 text-amber-900">
                   <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-700 shrink-0">
@@ -1284,7 +1340,7 @@ export const App: React.FC = () => {
                   <div>
                     <span className="font-bold block">Monthly Utility Bills Notice ({selectedMonth})</span>
                     <span className="text-amber-800 text-[11px]">
-                      {currentBuilding?.name} Room {currentRoom?.roomNumber} has pending {currentRoom?.dewaBill?.status === 'Due' ? 'DEWA/SEWA' : ''} {currentRoom?.wifiBill?.status === 'Due' ? 'Wi-Fi' : ''} bills for this month.
+                      {currentBuilding?.name} Room {currentRoom?.roomNumber} has pending {[currentRoomDewaStatus !== 'Paid' ? 'DEWA/SEWA' : '', currentRoomWifiStatus !== 'Paid' ? 'Wi-Fi' : ''].filter(Boolean).join(' & ')} bills for this month.
                     </span>
                   </div>
                 </div>
@@ -1314,21 +1370,21 @@ export const App: React.FC = () => {
               <div className="flex items-center gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
                   <Zap className="w-3.5 h-3.5 text-slate-500" />
-                  <span className="font-medium text-slate-700">DEWA: AED {currentRoom?.dewaBill?.amount}</span>
+                  <span className="font-medium text-slate-700">DEWA: AED {currentRoomDewaAmount}</span>
                   <span className={`text-[10px] font-medium px-1.5 py-0.2 rounded border ${
-                    currentRoom?.dewaBill?.status === 'Paid' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'
+                    currentRoomDewaStatus === 'Paid' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'
                   }`}>
-                    {currentRoom?.dewaBill?.status}
+                    {currentRoomDewaStatus}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
                   <Wifi className="w-3.5 h-3.5 text-slate-500" />
-                  <span className="font-medium text-slate-700">Wi-Fi: AED {currentRoom?.wifiBill?.amount}</span>
+                  <span className="font-medium text-slate-700">Wi-Fi: AED {currentRoomWifiAmount}</span>
                   <span className={`text-[10px] font-medium px-1.5 py-0.2 rounded border ${
-                    currentRoom?.wifiBill?.status === 'Paid' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'
+                    currentRoomWifiStatus === 'Paid' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'
                   }`}>
-                    {currentRoom?.wifiBill?.status}
+                    {currentRoomWifiStatus}
                   </span>
                 </div>
 

@@ -1,21 +1,34 @@
 import * as XLSX from 'xlsx';
 import { Tenant, FlatItem, LocationItem } from '../types/crm';
-import { calculateStayDuration, getTenantStatusForMonth } from './dateUtils';
+import { calculateStayDuration, getTenantStatusForMonth, isTenantInMonth, getLiveCalendarMonth } from './dateUtils';
 import { isTenantInPartition } from './tenantConversion';
+import { compareTenantsForSequence } from './tenantSequencer';
 
 export function exportFlatToExcel(
   flat: FlatItem,
   location: LocationItem | undefined,
   tenants: Tenant[],
-  selectedMonth: string = 'Sep-2026'
+  selectedMonth: string = getLiveCalendarMonth(),
+  roomId?: string
 ) {
-  // Filter tenants for this flat/building
-  const flatTenants = tenants.filter(t => t.buildingId === flat.id || t.flatId === flat.id);
+  // Filter active/waiting tenants for this room (or building) in the selected month, sorted in display order
+  const flatTenants = tenants
+    .filter(t => {
+      const matchesProperty = roomId
+        ? (t.roomId === roomId || (!t.roomId && (t.buildingId === flat.id || t.flatId === flat.id)))
+        : (t.buildingId === flat.id || t.flatId === flat.id);
+      return (
+        matchesProperty &&
+        (t.status === 'Active' || t.status === 'Waiting for new tenant') &&
+        isTenantInMonth(t, selectedMonth)
+      );
+    })
+    .sort(compareTenantsForSequence);
 
-  const rows = flatTenants.map(t => ({
-    'Sno': t.sno,
+  const rows = flatTenants.map((t, idx) => ({
+    'Sno': idx + 1,
     'Section': t.section,
-    'Partition': t.partition.toUpperCase(),
+    'Partition': (t.partition || '').toUpperCase(),
     'Tenants': t.name,
     'Place': t.place,
     'Deposit (AED)': Number(t.deposit) || 0,

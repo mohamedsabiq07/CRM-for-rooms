@@ -27,7 +27,7 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ tenants, flatName, selec
     const amountPaid = t.monthPaymentAmounts?.[selectedMonth] ?? (st === 'Paid' ? rent : 0);
     
     totalGiven += amountPaid;
-    if (st === 'Paid' || amountPaid >= rent) {
+    if (st === 'Paid' || (rent > 0 && amountPaid >= rent)) {
       paidCount++;
     } else if (st === 'Partial' || (amountPaid > 0 && amountPaid < rent)) {
       partialCount++;

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, UserPlus, Calendar, Phone, MapPin, Coins, Key, ShieldCheck, Bed, Layers, Calculator, Hash } from 'lucide-react';
 import { Tenant, Building, RoomUnit, SpaceType, BedType } from '../types/crm';
 import { calculateProRataRent } from '../utils/rentCalculator';
-import { isFutureDate, normalizePhoneForStorage } from '../utils/dateUtils';
+import { isFutureDate, normalizePhoneForStorage, getLiveCalendarMonth } from '../utils/dateUtils';
 
 interface AddTenantModalProps {
   isOpen: boolean;
@@ -48,14 +48,39 @@ export const AddTenantModal: React.FC<AddTenantModalProps> = ({
   const [spaceType, setSpaceType] = useState<SpaceType>('Partition');
   const [bedType, setBedType] = useState<BedType>('Lower Bed');
 
-  // Keep sno updated when nextSno changes or modal opens
-  useEffect(() => {
-    setSno(nextSno.toString());
-  }, [nextSno, isOpen]);
   const [cupboardKey, setCupboardKey] = useState(!initialIsFuture);
   const [doorKey, setDoorKey] = useState(!initialIsFuture);
   const [partitionKey, setPartitionKey] = useState(!initialIsFuture);
   const [remarks, setRemarks] = useState('');
+
+  // Reset form cleanly whenever the modal opens so previous tenant input never leaks in
+  useEffect(() => {
+    if (isOpen) {
+      const freshToday = new Date().toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+      }).replace(/\//g, '.');
+      const freshIsFuture = isFutureDate(freshToday);
+      setSno(nextSno.toString());
+      setName('');
+      setPlace('');
+      setPhone('');
+      setDeposit('200');
+      setRentAmount('800');
+      setInitialPaid(true);
+      setJoiningDate(freshToday);
+      setStatus(freshIsFuture ? 'Waiting for new tenant' : 'Active');
+      setSection(defaultSection || 'HALL');
+      setPartition('p1');
+      setSpaceType('Partition');
+      setBedType('Lower Bed');
+      setCupboardKey(!freshIsFuture);
+      setDoorKey(!freshIsFuture);
+      setPartitionKey(!freshIsFuture);
+      setRemarks('');
+    }
+  }, [isOpen, nextSno, defaultSection]);
 
   const handleStatusChange = (newStatus: Tenant['status']) => {
     setStatus(newStatus);
@@ -86,7 +111,7 @@ export const AddTenantModal: React.FC<AddTenantModalProps> = ({
     e.preventDefault();
     if (!name.trim()) return;
 
-    const targetMonth = selectedMonth || 'Sep-2026';
+    const targetMonth = selectedMonth || getLiveCalendarMonth();
     const numRent = Math.max(0, Number(rentAmount) || 0);
     const numDeposit = Math.max(0, Number(deposit) || 0);
     const initialStatus = initialPaid ? 'Paid' : 'Due';
@@ -103,7 +128,7 @@ export const AddTenantModal: React.FC<AddTenantModalProps> = ({
       depositNote: '',
       joiningDate: joiningDate.trim(),
       status: status,
-      section: section || 'HALL',
+      section: (section || 'HALL').trim() || 'HALL',
       partition: partition.trim().toLowerCase(),
       spaceType,
       bedType,

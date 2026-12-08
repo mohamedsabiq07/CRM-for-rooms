@@ -393,7 +393,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 onClick={onOpenMonthlyBills}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-amber-300 hover:text-amber-200 rounded-md text-xs font-medium border border-slate-800 transition cursor-pointer"
-                title="Monthly Utility Bills (DEWA, SEWA & Wi-Fi) for all 7 rooms"
+                title={`Monthly Utility Bills (DEWA, SEWA & Wi-Fi) for all ${rooms.length} rooms`}
               >
                 <Zap className="w-3.5 h-3.5 text-amber-400" />
                 <span className="hidden sm:inline">Monthly Bills</span>

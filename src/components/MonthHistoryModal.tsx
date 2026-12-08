@@ -15,7 +15,7 @@ import {
   Star
 } from 'lucide-react';
 import { Tenant, RoomUnit, MonthlyUtilityBill } from '../types/crm';
-import { getTenantStatusForMonth, searchMatchesMonth, STANDARD_MONTHS, isTenantInMonth } from '../utils/dateUtils';
+import { getTenantStatusForMonth, searchMatchesMonth, STANDARD_MONTHS, compareMonthStrings, isTenantInMonth, getLiveCalendarMonth } from '../utils/dateUtils';
 
 interface MonthHistoryModalProps {
   isOpen: boolean;
@@ -38,21 +38,15 @@ export const MonthHistoryModal: React.FC<MonthHistoryModalProps> = ({
   tenants,
   rooms,
   utilityBills,
-  activeStayMonth = 'Sep-2026'
+  activeStayMonth = getLiveCalendarMonth()
 }) => {
-  if (!isOpen) return null;
-
   const [searchQuery, setSearchQuery] = useState('');
   const [customMonthInput, setCustomMonthInput] = useState('');
 
-  // Combine standard and discovered months uniquely
-  const allMonths = Array.from(new Set([...STANDARD_MONTHS, ...availableMonths])).sort((a, b) => {
-    // Keep 2026 in standard order
-    const idxA = STANDARD_MONTHS.indexOf(a);
-    const idxB = STANDARD_MONTHS.indexOf(b);
-    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-    return a.localeCompare(b);
-  });
+  if (!isOpen) return null;
+
+  // Combine standard and discovered months uniquely in strict chronological order
+  const allMonths = Array.from(new Set([...STANDARD_MONTHS, ...availableMonths])).sort(compareMonthStrings);
 
   const filteredMonths = allMonths.filter(m => searchMatchesMonth(m, searchQuery));
 
@@ -159,26 +153,28 @@ export const MonthHistoryModal: React.FC<MonthHistoryModalProps> = ({
                 const isSelected = m === selectedMonth;
                 const isActiveMonth = m === activeStayMonth;
 
-                // Compute financial & occupancy breakdown for month m
+                // Compute financial & occupancy breakdown for month m (only Active tenants owe rent)
                 const activeTenantsInM = tenants.filter(t => 
-                  (t.status === 'Active' || t.status === 'Waiting for new tenant') &&
+                  t.status === 'Active' &&
                   isTenantInMonth(t, m)
                 );
-                const totalPotentialRent = activeTenantsInM.reduce((sum, t) => sum + (t.rentAmount || 0), 0);
+                const totalPotentialRent = activeTenantsInM.reduce((sum, t) => sum + (Number(t.rentAmount) || 0), 0);
                 
                 let paidCount = 0;
                 let paidAmount = 0;
                 let dueCount = 0;
-                let dueAmount = 0;
 
                 activeTenantsInM.forEach(t => {
+                  const rent = Number(t.rentAmount) || 0;
                   const st = getTenantStatusForMonth(t, m);
-                  if (st === 'Paid') {
+                  const paid = t.monthPaymentAmounts?.[m] !== undefined
+                    ? Number(t.monthPaymentAmounts[m]) || 0
+                    : (st === 'Paid' ? rent : 0);
+                  paidAmount += paid;
+                  if (st === 'Paid' || (rent > 0 && paid >= rent)) {
                     paidCount++;
-                    paidAmount += (t.rentAmount || 0);
                   } else {
                     dueCount++;
-                    dueAmount += (t.rentAmount || 0);
                   }
                 });
 

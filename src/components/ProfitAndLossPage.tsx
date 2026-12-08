@@ -28,6 +28,7 @@ interface ProfitAndLossPageProps {
   buildings: Building[];
   tenants: Tenant[];
   expenses: ExpenseItem[];
+  selectedMonth?: string;
   onOpenAddExpense: (roomId?: string) => void;
   onDeleteExpense: (expenseId: string) => void;
   onSelectRoomInSheet: (buildingId: string, roomId: string) => void;
@@ -38,6 +39,7 @@ export const ProfitAndLossPage: React.FC<ProfitAndLossPageProps> = ({
   buildings,
   tenants,
   expenses,
+  selectedMonth,
   onOpenAddExpense,
   onDeleteExpense,
   onSelectRoomInSheet,
@@ -52,7 +54,8 @@ export const ProfitAndLossPage: React.FC<ProfitAndLossPageProps> = ({
     buildings,
     tenants,
     expenses,
-    selectedRoomFilter
+    selectedRoomFilter,
+    selectedMonth
   );
 
   const selectedRoomObj = rooms.find(r => r.id === selectedRoomFilter);
@@ -139,7 +142,7 @@ export const ProfitAndLossPage: React.FC<ProfitAndLossPageProps> = ({
           </div>
 
           <div className="text-xs font-medium text-slate-400">
-            Financial Year: <span className="font-semibold text-white">2026</span> • Currency: <span className="font-semibold text-white">AED (Dirhams)</span>
+            Financial Year: <span className="font-semibold text-white">{new Date().getFullYear()}</span> • Currency: <span className="font-semibold text-white">AED (Dirhams)</span>
           </div>
         </div>
       </div>

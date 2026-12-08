@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, LogOut, Key, DollarSign, Calendar, AlertTriangle, CheckCircle2, ShieldAlert, Users } from 'lucide-react';
 import { Tenant, CheckOutRecord } from '../types/crm';
-import { calculateStayDuration } from '../utils/dateUtils';
+import { calculateStayDuration, normalizePhoneForStorage } from '../utils/dateUtils';
 import { calculateGiveBack } from '../utils/rentCalculator';
 import { isTenantInPartition } from '../utils/tenantConversion';
 
@@ -18,27 +18,43 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
   tenant,
   onConfirmCheckOut,
 }) => {
-  if (!isOpen || !tenant) return null;
-
-  const inPartition = isTenantInPartition(tenant);
-
-  const todayStr = new Date().toLocaleDateString('en-GB', {
+  const getTodayStr = () => new Date().toLocaleDateString('en-GB', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric'
   }).replace(/\//g, '.');
 
-  const [checkOutDate, setCheckOutDate] = useState(todayStr);
-  const [phone, setPhone] = useState(tenant.phone || '');
-  const [doorKeyReturned, setDoorKeyReturned] = useState(tenant.doorKey);
-  const [cupboardKeyReturned, setCupboardKeyReturned] = useState(tenant.cupboardKey);
-  const [partitionKeyReturned, setPartitionKeyReturned] = useState(tenant.partitionKey ?? true);
+  const [checkOutDate, setCheckOutDate] = useState(getTodayStr);
+  const [phone, setPhone] = useState(tenant?.phone || '');
+  const [doorKeyReturned, setDoorKeyReturned] = useState(tenant?.doorKey ?? true);
+  const [cupboardKeyReturned, setCupboardKeyReturned] = useState(tenant?.cupboardKey ?? true);
+  const [partitionKeyReturned, setPartitionKeyReturned] = useState(tenant?.partitionKey ?? true);
   const [doorKeyFee, setDoorKeyFee] = useState('50');
   const [cupboardKeyFee, setCupboardKeyFee] = useState('30');
   const [partitionKeyFee, setPartitionKeyFee] = useState('50');
   const [unpaidRent, setUnpaidRent] = useState('0');
   const [damageCharges, setDamageCharges] = useState('0');
   const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    if (isOpen && tenant) {
+      setCheckOutDate(getTodayStr());
+      setPhone(tenant.phone || '');
+      setDoorKeyReturned(tenant.doorKey);
+      setCupboardKeyReturned(tenant.cupboardKey);
+      setPartitionKeyReturned(tenant.partitionKey ?? true);
+      setDoorKeyFee('50');
+      setCupboardKeyFee('30');
+      setPartitionKeyFee('50');
+      setUnpaidRent('0');
+      setDamageCharges('0');
+      setNotes('');
+    }
+  }, [isOpen, tenant]);
+
+  if (!isOpen || !tenant) return null;
+
+  const inPartition = isTenantInPartition(tenant);
 
   const stayDuration = calculateStayDuration(tenant.joiningDate, checkOutDate);
 
@@ -71,7 +87,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
       notes: notes.trim()
     };
 
-    onConfirmCheckOut(tenant.id, record, phone.trim());
+    onConfirmCheckOut(tenant.id, record, phone.trim() ? normalizePhoneForStorage(phone) : '');
   };
 
   return (
@@ -136,7 +152,9 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
               Contact Phone Number (saved to Follow-ups for future room vacancy outreach)
             </label>
             <input
-              type="text"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+971 50 123 4567"

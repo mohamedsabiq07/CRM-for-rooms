@@ -2,7 +2,7 @@
  * Utility functions for date parsing, stay duration calculation, and 30-day rent cycles.
  */
 
-// Parse DD.MM.YYYY, DD/MM/YYYY, or YYYY-MM-DD into a valid Date object
+// Parse DD.MM.YYYY, DD/MM/YYYY, DD/MM/YY, DD.MM.YY, or YYYY-MM-DD into a valid Date object
 export function parseFlexibleDate(dateStr: string | undefined): Date | null {
   if (!dateStr || dateStr.trim() === '' || dateStr.includes('?') || dateStr.toLowerCase().includes('check')) {
     return null;
@@ -10,24 +10,42 @@ export function parseFlexibleDate(dateStr: string | undefined): Date | null {
 
   const cleaned = dateStr.trim();
 
-  // Try DD.MM.YYYY or DD/MM/YYYY
-  const dmyMatch = cleaned.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  // Try DD.MM.YYYY, DD/MM/YYYY, DD-MM-YYYY, or 2-digit year DD/MM/YY, DD.MM.YY, DD-MM-YY
+  const dmyMatch = cleaned.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
   if (dmyMatch) {
     const day = parseInt(dmyMatch[1], 10);
-    const month = parseInt(dmyMatch[2], 10) - 1; // 0-indexed
-    const year = parseInt(dmyMatch[3], 10);
-    const date = new Date(year, month, day);
-    if (!isNaN(date.getTime())) return date;
+    const month = parseInt(dmyMatch[2], 10);
+    let year = parseInt(dmyMatch[3], 10);
+    if (dmyMatch[3].length === 2) {
+      year = year < 70 ? 2000 + year : 1900 + year;
+    }
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const date = new Date(year, month - 1, day);
+      if (!isNaN(date.getTime()) && date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) {
+        return date;
+      }
+    }
+    return null;
   }
 
-  // Try YYYY-MM-DD
+  // Try YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD
   const ymdMatch = cleaned.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/);
   if (ymdMatch) {
     const year = parseInt(ymdMatch[1], 10);
-    const month = parseInt(ymdMatch[2], 10) - 1;
+    const month = parseInt(ymdMatch[2], 10);
     const day = parseInt(ymdMatch[3], 10);
-    const date = new Date(year, month, day);
-    if (!isNaN(date.getTime())) return date;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const date = new Date(year, month - 1, day);
+      if (!isNaN(date.getTime()) && date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) {
+        return date;
+      }
+    }
+    return null;
+  }
+
+  // Guard against bare numeric fragments like "30" or "07" which V8 parses as year 2001 dates
+  if (/^\d+$/.test(cleaned)) {
+    return null;
   }
 
   const fallback = new Date(cleaned);
@@ -240,10 +258,54 @@ export function generateWhatsAppLink(
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
 
-export const STANDARD_MONTHS = [
-  'Jan-2026', 'Feb-2026', 'Mar-2026', 'Apr-2026', 'May-2026', 'Jun-2026',
-  'Jul-2026', 'Aug-2026', 'Sep-2026', 'Oct-2026', 'Nov-2026', 'Dec-2026'
-];
+export const MONTH_SHORT_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+] as const;
+
+function buildStandardMonths(): string[] {
+  const startYear = 2026;
+  const currentYear = new Date().getFullYear();
+  const endYear = Math.max(2027, currentYear + 1);
+  const months: string[] = [];
+  for (let y = startYear; y <= endYear; y++) {
+    for (const m of MONTH_SHORT_NAMES) {
+      months.push(`${m}-${y}`);
+    }
+  }
+  return months;
+}
+
+export const STANDARD_MONTHS: string[] = buildStandardMonths();
+
+/**
+ * Parses a 'Mon-YYYY' month string (e.g. 'Dec-2026', 'Jan-2027') into year + 0-based month index.
+ */
+export function parseMonthString(monthStr: string): { year: number; monthIndex: number } | null {
+  if (!monthStr) return null;
+  const match = monthStr.trim().match(/^([A-Za-z]{3})-(\d{4})$/);
+  if (!match) return null;
+  const prefix = match[1].toLowerCase();
+  const monthIndex = MONTH_SHORT_NAMES.findIndex(m => m.toLowerCase() === prefix);
+  const year = parseInt(match[2], 10);
+  if (monthIndex === -1 || isNaN(year)) return null;
+  return { year, monthIndex };
+}
+
+/**
+ * Chronologically compares two month strings (e.g. 'Dec-2026' < 'Jan-2027').
+ */
+export function compareMonthStrings(a: string, b: string): number {
+  const pa = parseMonthString(a);
+  const pb = parseMonthString(b);
+  if (pa && pb) {
+    if (pa.year !== pb.year) return pa.year - pb.year;
+    return pa.monthIndex - pb.monthIndex;
+  }
+  if (pa) return -1;
+  if (pb) return 1;
+  return a.localeCompare(b);
+}
 
 const MONTH_NAMES_MAP: Record<string, string[]> = {
   'jan': ['jan', 'january', '1', '01'],
@@ -296,27 +358,40 @@ export function getTenantStatusForMonth(
   if (tenant.monthStatusHistory && tenant.monthStatusHistory[month]) {
     return tenant.monthStatusHistory[month];
   }
-  if ((tenant.stayMonth || 'Sep-2026') === month && tenant.currentMonthStatus) {
+  if ((tenant.stayMonth || getLiveCalendarMonth()) === month && tenant.currentMonthStatus) {
     return tenant.currentMonthStatus;
   }
   return 'Due';
 }
 
 /**
- * Returns previous month from a list
+ * Returns previous month from a list or mathematically computes the prior calendar month
  */
 export function getPreviousMonth(currentMonth: string, list: string[] = STANDARD_MONTHS): string | null {
   const idx = list.indexOf(currentMonth);
   if (idx > 0) return list[idx - 1];
+  const parsed = parseMonthString(currentMonth);
+  if (parsed && idx === -1) {
+    const prevMonthIdx = parsed.monthIndex === 0 ? 11 : parsed.monthIndex - 1;
+    const prevYear = parsed.monthIndex === 0 ? parsed.year - 1 : parsed.year;
+    return `${MONTH_SHORT_NAMES[prevMonthIdx]}-${prevYear}`;
+  }
   return null;
 }
 
 /**
- * Returns next month from a list
+ * Returns next month from a list or mathematically computes the following calendar month
+ * (ensuring Dec-2026 always advances cleanly to Jan-2027)
  */
 export function getNextMonth(currentMonth: string, list: string[] = STANDARD_MONTHS): string | null {
   const idx = list.indexOf(currentMonth);
   if (idx >= 0 && idx < list.length - 1) return list[idx + 1];
+  const parsed = parseMonthString(currentMonth);
+  if (parsed) {
+    const nextMonthIdx = parsed.monthIndex === 11 ? 0 : parsed.monthIndex + 1;
+    const nextYear = parsed.monthIndex === 11 ? parsed.year + 1 : parsed.year;
+    return `${MONTH_SHORT_NAMES[nextMonthIdx]}-${nextYear}`;
+  }
   return null;
 }
 
@@ -341,15 +416,11 @@ export function isFutureMonth(dateStr: string | undefined, referenceMonth?: stri
   if (!parsed) return false;
 
   if (referenceMonth) {
-    const parts = referenceMonth.split('-');
-    if (parts.length === 2) {
-      const monthIdx = STANDARD_MONTHS.findIndex(m => m.startsWith(parts[0]));
-      const year = parseInt(parts[1], 10);
-      if (monthIdx !== -1 && !isNaN(year)) {
-        if (parsed.getFullYear() > year) return true;
-        if (parsed.getFullYear() === year && parsed.getMonth() > (monthIdx % 12)) return true;
-        return false;
-      }
+    const parsedRef = parseMonthString(referenceMonth);
+    if (parsedRef) {
+      if (parsed.getFullYear() > parsedRef.year) return true;
+      if (parsed.getFullYear() === parsedRef.year && parsed.getMonth() > parsedRef.monthIndex) return true;
+      return false;
     }
   }
 

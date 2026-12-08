@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Building2, MapPin, DollarSign, Calendar, Phone, Plus } from 'lucide-react';
 import { LocationItem, Building, PaymentTermsType } from '../types/crm';
 
@@ -18,14 +18,18 @@ export const AddBuildingModal: React.FC<AddBuildingModalProps> = ({
   locations,
   onAddBuilding,
 }) => {
-  if (!isOpen) return null;
+  const defaultNextMonthDate = () => {
+    const d = new Date();
+    d.setMonth(d.getMonth() + 1);
+    return `15.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+  };
 
   const [name, setName] = useState('');
   const [locationId, setLocationId] = useState(locations[0]?.id || 'loc-barsha');
   const [address, setAddress] = useState('Al Barsha 1, Dubai');
   const [ownerRentAnnual, setOwnerRentAnnual] = useState('78000');
   const [paymentTerms, setPaymentTerms] = useState<PaymentTermsType>('Quarterly');
-  const [nextChequeDueDate, setNextChequeDueDate] = useState('15.10.2026');
+  const [nextChequeDueDate, setNextChequeDueDate] = useState(defaultNextMonthDate);
   const [ownerName, setOwnerName] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('+971 4 ');
   const [notes, setNotes] = useState('');
@@ -33,6 +37,24 @@ export const AddBuildingModal: React.FC<AddBuildingModalProps> = ({
   // Initial Rooms
   const [room1, setRoom1] = useState('103');
   const [room2, setRoom2] = useState('601');
+
+  useEffect(() => {
+    if (isOpen) {
+      setName('');
+      setLocationId(locations[0]?.id || 'loc-barsha');
+      setAddress('Al Barsha 1, Dubai');
+      setOwnerRentAnnual('78000');
+      setPaymentTerms('Quarterly');
+      setNextChequeDueDate(defaultNextMonthDate());
+      setOwnerName('');
+      setOwnerPhone('+971 4 ');
+      setNotes('');
+      setRoom1('103');
+      setRoom2('601');
+    }
+  }, [isOpen, locations]);
+
+  if (!isOpen) return null;
 
   const annualNum = Number(ownerRentAnnual) || 0;
   const chequeAmount = 
@@ -207,7 +229,8 @@ export const AddBuildingModal: React.FC<AddBuildingModalProps> = ({
                 <div className="relative">
                   <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
-                    type="text"
+                    type="tel"
+                    inputMode="tel"
                     value={ownerPhone}
                     onChange={(e) => setOwnerPhone(e.target.value)}
                     placeholder="+971 4..."

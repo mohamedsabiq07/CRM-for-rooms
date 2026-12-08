@@ -11,8 +11,6 @@ export const RentCalculatorModal: React.FC<RentCalculatorModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  if (!isOpen) return null;
-
   const todayFormatted = new Date().toLocaleDateString('en-GB', {
     day: '2-digit',
     month: '2-digit',
@@ -22,6 +20,8 @@ export const RentCalculatorModal: React.FC<RentCalculatorModalProps> = ({
   const [monthlyRent, setMonthlyRent] = useState('800');
   const [moveInDate, setMoveInDate] = useState(todayFormatted);
   const [copied, setCopied] = useState(false);
+
+  if (!isOpen) return null;
 
   const result = calculateProRataRent(Number(monthlyRent) || 0, moveInDate);
 

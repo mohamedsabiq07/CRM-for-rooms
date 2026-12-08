@@ -40,8 +40,6 @@ export const MonthlyBillsModal: React.FC<MonthlyBillsModalProps> = ({
   utilityBills,
   onSaveBill,
 }) => {
-  if (!isOpen) return null;
-
   const monthsList = availableMonths && availableMonths.length > 0 ? availableMonths : STANDARD_MONTHS;
 
   const buildInitialDrafts = () => {
@@ -51,15 +49,15 @@ export const MonthlyBillsModal: React.FC<MonthlyBillsModalProps> = ({
       const wifiBill = utilityBills.find(b => b.roomId === r.id && b.month === selectedMonth && b.utilityType === 'Wi-Fi');
       
       initial[r.id] = {
-        dewaType: dewaBill?.utilityType || (r.dewaBill.provider === 'SEWA' ? 'SEWA' : 'DEWA'),
-        dewaAmount: dewaBill ? dewaBill.amount : (r.dewaBill.amount || 750),
-        dewaStatus: dewaBill ? dewaBill.status : (r.dewaBill.status || 'Due'),
-        dewaDueDate: dewaBill?.dueDate || r.dewaBill.dueDate || `15.${selectedMonth.slice(0, 3)}`,
-        dewaAccount: dewaBill?.accountNumber || r.dewaBill.accountNumber || '',
-        wifiAmount: wifiBill ? wifiBill.amount : (r.wifiBill.amount || 389),
-        wifiStatus: wifiBill ? wifiBill.status : (r.wifiBill.status || 'Due'),
-        wifiDueDate: wifiBill?.dueDate || r.wifiBill.dueDate || `18.${selectedMonth.slice(0, 3)}`,
-        wifiAccount: wifiBill?.accountNumber || r.wifiBill.accountNumber || '',
+        dewaType: dewaBill?.utilityType || (r.dewaBill?.provider === 'SEWA' ? 'SEWA' : 'DEWA'),
+        dewaAmount: dewaBill ? dewaBill.amount : (r.dewaBill?.amount || 750),
+        dewaStatus: dewaBill ? dewaBill.status : (r.dewaBill?.status || 'Due'),
+        dewaDueDate: dewaBill?.dueDate || r.dewaBill?.dueDate || `15.${selectedMonth.slice(0, 3)}`,
+        dewaAccount: dewaBill?.accountNumber || r.dewaBill?.accountNumber || '',
+        wifiAmount: wifiBill ? wifiBill.amount : (r.wifiBill?.amount || 389),
+        wifiStatus: wifiBill ? wifiBill.status : (r.wifiBill?.status || 'Due'),
+        wifiDueDate: wifiBill?.dueDate || r.wifiBill?.dueDate || `18.${selectedMonth.slice(0, 3)}`,
+        wifiAccount: wifiBill?.accountNumber || r.wifiBill?.accountNumber || '',
       };
     });
     return initial;
@@ -79,12 +77,16 @@ export const MonthlyBillsModal: React.FC<MonthlyBillsModalProps> = ({
     saved?: boolean;
   }>>(buildInitialDrafts);
 
+  const [savedSuccessMsg, setSavedSuccessMsg] = useState('');
+
   // Sync draft state whenever selectedMonth, isOpen, utilityBills, or rooms change
   useEffect(() => {
-    setLocalDrafts(buildInitialDrafts());
+    if (isOpen) {
+      setLocalDrafts(buildInitialDrafts());
+    }
   }, [selectedMonth, isOpen, utilityBills, rooms]);
 
-  const [savedSuccessMsg, setSavedSuccessMsg] = useState('');
+  if (!isOpen) return null;
 
   const currentMonthIndex = monthsList.indexOf(selectedMonth);
 
@@ -158,7 +160,7 @@ export const MonthlyBillsModal: React.FC<MonthlyBillsModalProps> = ({
 
   const handleSaveAllRooms = () => {
     rooms.forEach(r => handleSaveRoomBills(r.id));
-    setSavedSuccessMsg(`All 7 rooms utility bills updated for ${selectedMonth}!`);
+    setSavedSuccessMsg(`All ${rooms.length} room${rooms.length === 1 ? '' : 's'} utility bills updated for ${selectedMonth}!`);
     setTimeout(() => setSavedSuccessMsg(''), 4000);
   };
 
@@ -251,7 +253,7 @@ export const MonthlyBillsModal: React.FC<MonthlyBillsModalProps> = ({
               className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-semibold shadow-sm transition cursor-pointer text-xs"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>Save All 7 Rooms</span>
+              <span>Save All {rooms.length} Room{rooms.length === 1 ? '' : 's'}</span>
             </button>
           </div>
         </div>
@@ -416,7 +418,7 @@ export const MonthlyBillsModal: React.FC<MonthlyBillsModalProps> = ({
 
         {/* Footer */}
         <div className="bg-slate-50 p-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <span>All 7 rooms utility bills are recorded month-wise and feed into the P&L expense ledger.</span>
+          <span>All {rooms.length} room{rooms.length === 1 ? '' : 's'} utility bills are recorded month-wise and feed into the P&amp;L expense ledger.</span>
           <button
             onClick={onClose}
             className="px-4 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded-lg hover:bg-slate-100 transition cursor-pointer"

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Zap, Wifi, DoorOpen, Calendar, Trash2, CheckCircle2, Users, Building2, Coins, FileText } from 'lucide-react';
 import { RoomUnit, Building, PaymentTermsType } from '../types/crm';
 
@@ -19,9 +19,9 @@ export const ManageRoomModal: React.FC<ManageRoomModalProps> = ({
   onSaveRoom,
   onDeleteRoom,
 }) => {
-  if (!isOpen) return null;
-
-  const isEditing = !!room;
+  const now = new Date();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = now.getFullYear();
 
   const [roomNumber, setRoomNumber] = useState(room ? room.roomNumber : '');
   const [roomType, setRoomType] = useState(room ? room.roomType : 'Partition Flat');
@@ -32,22 +32,52 @@ export const ManageRoomModal: React.FC<ManageRoomModalProps> = ({
   const [realEstatePhone, setRealEstatePhone] = useState(room?.realEstatePhone || building.ownerPhone || '');
   const [ejariNumber, setEjariNumber] = useState(room?.ejariNumber || '');
   const [securityDepositToOwner, setSecurityDepositToOwner] = useState(room?.securityDepositToOwner?.toString() || '3000');
-  const [contractStartDate, setContractStartDate] = useState(room?.contractStartDate || '01.01.2026');
-  const [contractEndDate, setContractEndDate] = useState(room?.contractEndDate || '31.12.2026');
+  const [contractStartDate, setContractStartDate] = useState(room?.contractStartDate || `01.01.${yyyy}`);
+  const [contractEndDate, setContractEndDate] = useState(room?.contractEndDate || `31.12.${yyyy}`);
   const [notes, setNotes] = useState(room?.notes || '');
 
   // DEWA
   const [dewaAccount, setDewaAccount] = useState(room?.dewaBill?.accountNumber || '');
   const [dewaAmount, setDewaAmount] = useState(room?.dewaBill?.amount?.toString() || '850');
-  const [dewaDueDate, setDewaDueDate] = useState(room?.dewaBill?.dueDate || '10.09.2026');
+  const [dewaDueDate, setDewaDueDate] = useState(room?.dewaBill?.dueDate || `10.${mm}.${yyyy}`);
   const [dewaStatus, setDewaStatus] = useState<'Paid' | 'Due' | 'Overdue'>(room?.dewaBill?.status || 'Due');
 
   // Wi-Fi
   const [wifiProvider, setWifiProvider] = useState(room?.wifiBill?.provider || 'Du');
   const [wifiAccount, setWifiAccount] = useState(room?.wifiBill?.accountNumber || '');
   const [wifiAmount, setWifiAmount] = useState(room?.wifiBill?.amount?.toString() || '389');
-  const [wifiDueDate, setWifiDueDate] = useState(room?.wifiBill?.dueDate || '15.09.2026');
+  const [wifiDueDate, setWifiDueDate] = useState(room?.wifiBill?.dueDate || `15.${mm}.${yyyy}`);
   const [wifiStatus, setWifiStatus] = useState<'Paid' | 'Due' | 'Overdue'>(room?.wifiBill?.status || 'Due');
+
+  useEffect(() => {
+    if (isOpen) {
+      setRoomNumber(room ? room.roomNumber : '');
+      setRoomType(room ? room.roomType : 'Partition Flat');
+      setCapacity(room ? (room.capacity || 7).toString() : '7');
+      setActualRentAnnual(room?.actualRentAnnual?.toString() || '36000');
+      setPaymentTerms(room?.paymentTerms || 'Quarterly');
+      setRealEstateName(room?.realEstateName || building.ownerName || 'Real Estate Agency');
+      setRealEstatePhone(room?.realEstatePhone || building.ownerPhone || '');
+      setEjariNumber(room?.ejariNumber || '');
+      setSecurityDepositToOwner(room?.securityDepositToOwner?.toString() || '3000');
+      setContractStartDate(room?.contractStartDate || `01.01.${yyyy}`);
+      setContractEndDate(room?.contractEndDate || `31.12.${yyyy}`);
+      setNotes(room?.notes || '');
+      setDewaAccount(room?.dewaBill?.accountNumber || '');
+      setDewaAmount(room?.dewaBill?.amount?.toString() || '850');
+      setDewaDueDate(room?.dewaBill?.dueDate || `10.${mm}.${yyyy}`);
+      setDewaStatus(room?.dewaBill?.status || 'Due');
+      setWifiProvider(room?.wifiBill?.provider || 'Du');
+      setWifiAccount(room?.wifiBill?.accountNumber || '');
+      setWifiAmount(room?.wifiBill?.amount?.toString() || '389');
+      setWifiDueDate(room?.wifiBill?.dueDate || `15.${mm}.${yyyy}`);
+      setWifiStatus(room?.wifiBill?.status || 'Due');
+    }
+  }, [isOpen, room, building]);
+
+  if (!isOpen) return null;
+
+  const isEditing = !!room;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,7 +247,8 @@ export const ManageRoomModal: React.FC<ManageRoomModalProps> = ({
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Real Estate Phone</label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="tel"
                   value={realEstatePhone}
                   onChange={(e) => setRealEstatePhone(e.target.value)}
                   placeholder="+971 4 399 1122"

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Receipt, Calendar, DollarSign, Tag, Building2, DoorOpen, CreditCard, FileText } from 'lucide-react';
 import { RoomUnit, Building, ExpenseItem, ExpenseCategory } from '../types/crm';
 
@@ -33,9 +33,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   defaultRoomId,
   onAddExpense,
 }) => {
-  if (!isOpen) return null;
-
-  const todayFormatted = new Date().toLocaleDateString('en-GB', {
+  const getTodayFormatted = () => new Date().toLocaleDateString('en-GB', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric'
@@ -45,10 +43,25 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   const [category, setCategory] = useState<ExpenseCategory>('AC Maintenance & Repair');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(todayFormatted);
+  const [date, setDate] = useState(getTodayFormatted);
   const [paidBy, setPaidBy] = useState<'Cash' | 'Bank Transfer' | 'Card' | 'Cheque'>('Cash');
   const [invoiceRef, setInvoiceRef] = useState('');
   const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setRoomId(defaultRoomId || rooms[0]?.id || '');
+      setCategory('AC Maintenance & Repair');
+      setTitle('');
+      setAmount('');
+      setDate(getTodayFormatted());
+      setPaidBy('Cash');
+      setInvoiceRef('');
+      setNotes('');
+    }
+  }, [isOpen, defaultRoomId, rooms]);
+
+  if (!isOpen) return null;
 
   const selectedRoom = rooms.find(r => r.id === roomId);
   const selectedBuilding = buildings.find(b => b.id === selectedRoom?.buildingId);

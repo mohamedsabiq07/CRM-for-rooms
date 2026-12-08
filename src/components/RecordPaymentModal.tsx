@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertTriangle, ShieldAlert, Banknote, Calendar, Check, RotateCcw } from 'lucide-react';
 import { Tenant } from '../types/crm';
+import { getTenantStatusForMonth, getLiveCalendarMonth } from '../utils/dateUtils';
 
 interface RecordPaymentModalProps {
   isOpen: boolean;
@@ -24,43 +25,49 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   selectedMonth,
   onSavePayment,
 }) => {
-  if (!isOpen || !tenant) return null;
-
-  const todayStr = new Date().toLocaleDateString('en-GB', {
+  const getTodayStr = () => new Date().toLocaleDateString('en-GB', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
   }).replace(/\//g, '.');
 
-  const rent = Number(tenant.rentAmount) || 0;
+  const effectiveMonth = selectedMonth || tenant?.stayMonth || getLiveCalendarMonth();
+  const rent = Number(tenant?.rentAmount) || 0;
 
-  // Previous payment info for this month
-  const prevStatus = (() => {
-    if (selectedMonth && tenant.monthStatusHistory?.[selectedMonth]) {
-      return tenant.monthStatusHistory[selectedMonth];
-    }
-    return tenant.currentMonthStatus || 'Due';
-  })();
+  const prevStatus = tenant ? getTenantStatusForMonth(tenant, effectiveMonth) : 'Due';
+  const prevAmountPaid: number = tenant
+    ? (tenant.monthPaymentAmounts?.[effectiveMonth] != null
+        ? Number(tenant.monthPaymentAmounts[effectiveMonth]) || 0
+        : (prevStatus === 'Paid' ? rent : 0))
+    : 0;
 
-  const prevAmountPaid: number = (() => {
-    if (selectedMonth && tenant.monthPaymentAmounts?.[selectedMonth] != null) {
-      return Number(tenant.monthPaymentAmounts[selectedMonth]) || 0;
-    }
-    return prevStatus === 'Paid' ? rent : 0;
-  })();
-
-  // Default input value: if previous amount paid exists, use it; otherwise default to rent if paid, or rent as quick default
-  const [amountStr, setAmountStr] = useState<string>(() => {
-    if (prevAmountPaid > 0) return prevAmountPaid.toString();
-    if (prevStatus === 'Paid') return rent.toString();
-    return rent.toString(); // Default to full rent so 1-click confirm settles it immediately!
-  });
-
-  const [remarks, setRemarks] = useState(tenant.remarks || '');
-  const [paymentDate, setPaymentDate] = useState(todayStr);
+  const [amountStr, setAmountStr] = useState<string>(() => (prevAmountPaid > 0 ? prevAmountPaid.toString() : rent.toString()));
+  const [remarks, setRemarks] = useState(tenant?.remarks || '');
+  const [paymentDate, setPaymentDate] = useState(getTodayStr);
   const [isConfirmingDowngrade, setIsConfirmingDowngrade] = useState(false);
   const [downgradePin, setDowngradePin] = useState('');
   const [downgradePinError, setDowngradePinError] = useState(false);
+
+  // Sync form state whenever a different tenant or month is opened
+  useEffect(() => {
+    if (isOpen && tenant) {
+      const m = selectedMonth || tenant.stayMonth || getLiveCalendarMonth();
+      const tRent = Number(tenant.rentAmount) || 0;
+      const tPrevStatus = getTenantStatusForMonth(tenant, m);
+      const tPrevPaid = tenant.monthPaymentAmounts?.[m] != null
+        ? Number(tenant.monthPaymentAmounts[m]) || 0
+        : (tPrevStatus === 'Paid' ? tRent : 0);
+
+      setAmountStr(tPrevPaid > 0 ? tPrevPaid.toString() : tRent.toString());
+      setRemarks(tenant.remarks || '');
+      setPaymentDate(getTodayStr());
+      setIsConfirmingDowngrade(false);
+      setDowngradePin('');
+      setDowngradePinError(false);
+    }
+  }, [isOpen, tenant, selectedMonth]);
+
+  if (!isOpen || !tenant) return null;
 
   const amount = Math.max(0, Number(amountStr) || 0);
   const balance = Math.max(0, rent - amount);

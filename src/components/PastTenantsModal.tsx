@@ -23,9 +23,9 @@ export const PastTenantsModal: React.FC<PastTenantsModalProps> = ({
   onSyncTenantToFollowup,
   onSyncAllPastToFollowups,
 }) => {
-  if (!isOpen) return null;
-
   const [search, setSearch] = useState('');
+
+  if (!isOpen) return null;
 
   const filtered = pastTenants.filter(t => {
     if (!search.trim()) return true;

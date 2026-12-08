@@ -1,4 +1,5 @@
 import { Tenant } from '../types/crm';
+import { getLiveCalendarMonth, isTenantInMonth } from './dateUtils';
 
 export const SECTION_DISPLAY_PRIORITY = [
   'ROOM NUMBER 1',
@@ -18,11 +19,19 @@ export const SECTION_DISPLAY_PRIORITY = [
 ];
 
 /**
+ * Canonical section key so whitespace or case differences ('Hall', 'HALL', 'HALL ')
+ * never split a single section or hide tenants.
+ */
+export const getSectionKey = (sec?: string): string => {
+  return (sec || 'HALL').trim().toUpperCase() || 'HALL';
+};
+
+/**
  * Compares two section names according to standard residential layout priority
  */
 export const compareSections = (secA: string, secB: string): number => {
-  const aUpper = (secA || 'HALL').toUpperCase().trim();
-  const bUpper = (secB || 'HALL').toUpperCase().trim();
+  const aUpper = getSectionKey(secA);
+  const bUpper = getSectionKey(secB);
   const idxA = SECTION_DISPLAY_PRIORITY.indexOf(aUpper);
   const idxB = SECTION_DISPLAY_PRIORITY.indexOf(bUpper);
   if (idxA !== -1 && idxB !== -1) return idxA - idxB;
@@ -36,7 +45,7 @@ export const compareSections = (secA: string, secB: string): number => {
  * 1. Section (HALL, ROOM, MASTER ROOM...)
  * 2. Partition number natural numeric sort (P1, P2, P10...)
  * 3. Bed position (Lower Bed first, then Upper Bed)
- * 4. Fallback to existing sno or name
+ * 4. Stable tie-breaker (existing sno, name, id)
  */
 export const compareTenantsForSequence = (a: Tenant, b: Tenant): number => {
   // 1. Section
@@ -49,6 +58,9 @@ export const compareTenantsForSequence = (a: Tenant, b: Tenant): number => {
   if (!isNaN(numA) && !isNaN(numB) && numA !== numB) {
     return numA - numB;
   }
+  if (!isNaN(numA) && isNaN(numB)) return -1;
+  if (isNaN(numA) && !isNaN(numB)) return 1;
+
   const partA = (a.partition || '').trim();
   const partB = (b.partition || '').trim();
   if (partA !== partB) {
@@ -66,18 +78,29 @@ export const compareTenantsForSequence = (a: Tenant, b: Tenant): number => {
   const rankDiff = bedRank(a.bedType) - bedRank(b.bedType);
   if (rankDiff !== 0) return rankDiff;
 
-  // 4. Stable tie-breaker: existing sno
-  return (a.sno || 0) - (b.sno || 0);
+  // 4. Stable deterministic tie-breakers
+  const snoDiff = (a.sno || 0) - (b.sno || 0);
+  if (snoDiff !== 0) return snoDiff;
+
+  const nameDiff = (a.name || '').localeCompare(b.name || '');
+  if (nameDiff !== 0) return nameDiff;
+
+  return (a.id || '').localeCompare(b.id || '');
 };
 
 /**
  * Normalizes tenant serial numbers across all rooms in all buildings:
- * Ensures active and incoming tenants are strictly numbered 1, 2, 3, ... N
- * with ZERO gaps and ZERO duplicates in every room.
+ * Ensures active and incoming tenants belonging to `targetMonth` are strictly
+ * numbered 1, 2, 3, ... M with ZERO gaps and ZERO duplicates in every room.
+ * Any stale/historical active records not belonging to `targetMonth` are numbered
+ * sequentially AFTER `M` (M+1, M+2, ...) so they can never cause gaps in the active view.
  */
 export const normalizeTenantsOrder = (
-  tenantsList: Tenant[]
+  tenantsList: Tenant[],
+  targetMonth?: string
 ): { normalized: Tenant[]; updatedTenants: Tenant[]; hasChanges: boolean } => {
+  const effectiveMonth = targetMonth || getLiveCalendarMonth();
+
   // Group active and waiting tenants by room
   const roomGroups = new Map<string, Tenant[]>();
   const nonActiveTenants: Tenant[] = [];
@@ -96,9 +119,18 @@ export const normalizeTenantsOrder = (
   const normalizedActive: Tenant[] = [];
 
   roomGroups.forEach((roomTenants) => {
-    const sorted = [...roomTenants].sort(compareTenantsForSequence);
+    // Tenants visible in targetMonth get priority serial numbers 1..M (zero gaps!)
+    const inTargetMonth = roomTenants
+      .filter(t => isTenantInMonth(t, effectiveMonth))
+      .sort(compareTenantsForSequence);
 
-    sorted.forEach((tenant, idx) => {
+    const otherMonthActive = roomTenants
+      .filter(t => !isTenantInMonth(t, effectiveMonth))
+      .sort(compareTenantsForSequence);
+
+    const ordered = [...inTargetMonth, ...otherMonthActive];
+
+    ordered.forEach((tenant, idx) => {
       const correctSno = idx + 1;
       if (tenant.sno !== correctSno) {
         const updated = { ...tenant, sno: correctSno };

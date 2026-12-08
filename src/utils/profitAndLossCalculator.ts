@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { RoomUnit, Building, Tenant, ExpenseItem, FlatFinancialMetrics } from '../types/crm';
+import { getLiveCalendarMonth, isTenantInMonth } from './dateUtils';
 
 export interface MonthlyCashflow {
   monthName: string; // "Jan", "Feb", etc.
@@ -122,15 +123,24 @@ export function calculatePortfolioFinancials(
   buildings: Building[],
   tenants: Tenant[],
   expenses: ExpenseItem[],
-  selectedRoomId: string = 'all'
+  selectedRoomId: string = 'all',
+  selectedMonth?: string
 ): { flatMetrics: FlatFinancialMetrics[]; portfolio: PortfolioFinancials } {
+  const effectiveMonth = selectedMonth || getLiveCalendarMonth();
+  const hasAnyInMonth = tenants.some(
+    t => (t.status === 'Active' || t.status === 'Waiting for new tenant') && isTenantInMonth(t, effectiveMonth)
+  );
+  const scopedTenants = hasAnyInMonth
+    ? tenants.filter(t => isTenantInMonth(t, effectiveMonth))
+    : tenants;
+
   const filteredRooms = selectedRoomId === 'all'
     ? rooms
     : rooms.filter(r => r.id === selectedRoomId);
 
   const flatMetrics = filteredRooms.map(r => {
     const bld = buildings.find(b => b.id === r.buildingId);
-    return calculateFlatFinancialMetrics(r, bld, tenants, expenses);
+    return calculateFlatFinancialMetrics(r, bld, scopedTenants, expenses);
   });
 
   const totalCapacity = flatMetrics.reduce((sum, m) => sum + m.capacity, 0);

@@ -18,13 +18,14 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { Building, RoomUnit, Tenant, LocationItem } from '../types/crm';
-import { getLiveCalendarMonth, getTenantStatusForMonth } from '../utils/dateUtils';
+import { getLiveCalendarMonth, getTenantStatusForMonth, isTenantInMonth } from '../utils/dateUtils';
 
 interface BuildingsPageProps {
   buildings: Building[];
   rooms: RoomUnit[];
   tenants: Tenant[];
   locations: LocationItem[];
+  selectedMonth?: string;
   onOpenAddBuilding: () => void;
   onDeleteBuilding: (buildingId: string) => void;
   onOpenAddRoom: (building: Building) => void;
@@ -39,6 +40,7 @@ export const BuildingsPage: React.FC<BuildingsPageProps> = ({
   rooms,
   tenants,
   locations,
+  selectedMonth,
   onOpenAddBuilding,
   onDeleteBuilding,
   onOpenAddRoom,
@@ -50,7 +52,15 @@ export const BuildingsPage: React.FC<BuildingsPageProps> = ({
   const [selectedLocFilter, setSelectedLocFilter] = useState<string>('all');
   const [utilityFilter, setUtilityFilter] = useState<'all' | 'pending' | 'paid'>('all');
 
-  const currentMonth = getLiveCalendarMonth();
+  const currentMonth = selectedMonth || getLiveCalendarMonth();
+
+  // Only count tenants belonging to currentMonth (falls back to all active/waiting only if the month has not been carried forward yet)
+  const hasAnyInCurrentMonth = tenants.some(
+    t => (t.status === 'Active' || t.status === 'Waiting for new tenant') && isTenantInMonth(t, currentMonth)
+  );
+  const monthScopedTenants = hasAnyInCurrentMonth
+    ? tenants.filter(t => isTenantInMonth(t, currentMonth))
+    : tenants;
 
   const filteredBuildings = buildings.filter(b => {
     if (selectedLocFilter === 'all') return true;
@@ -64,7 +74,7 @@ export const BuildingsPage: React.FC<BuildingsPageProps> = ({
   const totalAnnualOwnerRent = buildings.reduce((sum, b) => sum + (Number(b.ownerRentAnnual) || 0), 0);
   const monthlyOwnerRent = Math.round(totalAnnualOwnerRent / 12);
 
-  const activeTenants = tenants.filter(t => t.status === 'Active');
+  const activeTenants = monthScopedTenants.filter(t => t.status === 'Active');
   const totalMonthlyTenantRent = activeTenants.reduce((sum, t) => sum + (Number(t.rentAmount) || 0), 0);
 
   // Calculate Pending vs Paid utility bills across all rooms
@@ -207,7 +217,7 @@ export const BuildingsPage: React.FC<BuildingsPageProps> = ({
           const buildingRooms = rooms.filter(r => r.buildingId === building.id);
           const location = locations.find(l => l.id === building.locationId);
 
-          const bldActiveTenants = tenants.filter(t => t.buildingId === building.id && t.status === 'Active');
+          const bldActiveTenants = monthScopedTenants.filter(t => t.buildingId === building.id && t.status === 'Active');
           const bldTotalCapacity = buildingRooms.reduce((s, r) => s + (r.capacity || 10), 0);
           const bldVacant = Math.max(0, bldTotalCapacity - bldActiveTenants.length);
 
@@ -303,8 +313,8 @@ export const BuildingsPage: React.FC<BuildingsPageProps> = ({
                   </div>
                 ) : (
                   buildingRooms.map((room) => {
-                    const roomTenants = tenants.filter(t => t.roomId === room.id && t.status === 'Active');
-                    const waitingTenants = tenants.filter(t => t.roomId === room.id && t.status === 'Waiting for new tenant');
+                    const roomTenants = monthScopedTenants.filter(t => t.roomId === room.id && t.status === 'Active');
+                    const waitingTenants = monthScopedTenants.filter(t => t.roomId === room.id && t.status === 'Waiting for new tenant');
                     const totalAllocated = roomTenants.length + waitingTenants.length;
                     const roomCapacity = room.capacity || 10;
                     const vacantCount = Math.max(0, roomCapacity - totalAllocated);
